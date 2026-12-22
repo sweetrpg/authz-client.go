@@ -1,4 +1,16 @@
 
+## 0.3.0 - 2026-12-22
+
+### Added
+- Expose the caller's display name from the same profile lookup
+- Decode the profile name tolerantly and document it as untrusted text
+
+
+### Documentation
+- Add the feature work checkpoint pointer
+
+
+
 ## 0.2.0 - 2026-09-07
 
 ### Added

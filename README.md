@@ -10,7 +10,10 @@ Shared identity resolution and authorization client for SweetRPG's Go APIs: veri
 tokens against `auth-api` (`POST /authz/check`), resolves the subject to the canonical
 `users._id` via `users-api` (`GET /profile`), and exposes Gin middleware (`ResolveViewer`,
 `RequireAnyRole`) that stashes the identity in the request context alongside `Viewer(c)`,
-`Roles(c)`, `Subject(c)`, and `Token(c)` accessors.
+`Roles(c)`, `Subject(c)`, and `Token(c)` accessors. `ViewerName(c)` (and `ResolveProfile`) also
+return the profile's display name from the same `/profile` response. The name is untrusted
+profile text, returned exactly as stored: the library does no escaping, trimming, or length
+limiting, so callers must escape or truncate it for HTML, logs, and headers.
 
 ## Install
 
