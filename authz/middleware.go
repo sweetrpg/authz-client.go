@@ -10,10 +10,11 @@ import (
 
 // Gin context keys set by RequireAnyRole / ResolveViewer; read via Roles/Subject/Token/Viewer.
 const (
-	rolesContextKey   = "authz.roles"
-	subjectContextKey = "authz.subject"
-	tokenContextKey   = "authz.token"
-	viewerContextKey  = "authz.viewer"
+	rolesContextKey      = "authz.roles"
+	subjectContextKey    = "authz.subject"
+	tokenContextKey      = "authz.token"
+	viewerContextKey     = "authz.viewer"
+	viewerNameContextKey = "authz.viewer_name"
 )
 
 // RequireAnyRole returns gin middleware that verifies the caller's bearer token against
@@ -57,7 +58,7 @@ func RequireAnyRole(client *Client, service string, allowedRoles ...string) gin.
 			return
 		}
 
-		viewer := client.ResolveUserID(c.Request.Context(), token)
+		viewer, viewerName := client.ResolveProfile(c.Request.Context(), token)
 		if viewer == "" {
 			logging.Logger.Error("could not resolve caller to a canonical user id", "sub", result.Sub)
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, apiv.ErrorVO{
@@ -71,6 +72,7 @@ func RequireAnyRole(client *Client, service string, allowedRoles ...string) gin.
 		c.Set(subjectContextKey, result.Sub)
 		c.Set(tokenContextKey, token)
 		c.Set(viewerContextKey, viewer)
+		c.Set(viewerNameContextKey, viewerName)
 		c.Next()
 	}
 }
@@ -101,11 +103,12 @@ func ResolveViewer(client *Client, service string) gin.HandlerFunc {
 			return
 		}
 
-		userID := client.ResolveUserID(c.Request.Context(), token)
+		userID, userName := client.ResolveProfile(c.Request.Context(), token)
 		if userID == "" {
 			logging.Logger.Debug("subject has no provisioned user, treating caller as anonymous", "sub", result.Sub)
 		}
 		c.Set(viewerContextKey, userID)
+		c.Set(viewerNameContextKey, userName)
 		c.Next()
 	}
 }
@@ -115,6 +118,17 @@ func Viewer(c *gin.Context) string {
 	if v, ok := c.Get(viewerContextKey); ok {
 		if sub, ok := v.(string); ok {
 			return sub
+		}
+	}
+	return ""
+}
+
+// ViewerName returns the caller's display name from the same /profile response as Viewer, or ""
+// for an anonymous viewer or a profile without a name.
+func ViewerName(c *gin.Context) string {
+	if v, ok := c.Get(viewerNameContextKey); ok {
+		if name, ok := v.(string); ok {
+			return name
 		}
 	}
 	return ""

@@ -110,6 +110,7 @@ func (c *Client) Check(ctx context.Context, token, service string) (*CheckRespon
 // profileResponse is the slice of users-api's /profile response the client reads.
 type profileResponse struct {
 	UserID string `json:"user_id"`
+	Name   string `json:"name"`
 }
 
 // ResolveUserID exchanges a verified bearer token for the caller's canonical users._id user ID
@@ -117,36 +118,44 @@ type profileResponse struct {
 // provisioned profile (HTTP 404), auth-api rejects the token (HTTP 401), or users-api is
 // unavailable - all of which ResolveViewer treats as an unprovisioned/anonymous viewer.
 func (c *Client) ResolveUserID(ctx context.Context, token string) string {
+	userID, _ := c.ResolveProfile(ctx, token)
+	return userID
+}
+
+// ResolveProfile is ResolveUserID that also returns the display name from the same /profile
+// response, so reading the name costs no extra request. The name is "" when the profile has
+// none; both are "" in every case ResolveUserID returns "".
+func (c *Client) ResolveProfile(ctx context.Context, token string) (userID, name string) {
 	if c.usersBaseURL == "" || token == "" {
-		return ""
+		return "", ""
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.usersBaseURL+"/profile", nil)
 	if err != nil {
 		logging.Logger.Debug("users-api resolve: build request", "error", err.Error())
-		return ""
+		return "", ""
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := c.http.Do(req)
 	if err != nil {
 		logging.Logger.Debug("users-api resolve: request failed", "error", err.Error())
-		return ""
+		return "", ""
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnauthorized {
-		return ""
+		return "", ""
 	}
 	if resp.StatusCode != http.StatusOK {
 		logging.Logger.Debug("users-api resolve: unexpected status", "status", resp.StatusCode)
-		return ""
+		return "", ""
 	}
 
 	var out profileResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		logging.Logger.Debug("users-api resolve: decode response", "error", err.Error())
-		return ""
+		return "", ""
 	}
-	return out.UserID
+	return out.UserID, out.Name
 }
