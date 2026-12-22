@@ -110,7 +110,18 @@ func (c *Client) Check(ctx context.Context, token, service string) (*CheckRespon
 // profileResponse is the slice of users-api's /profile response the client reads.
 type profileResponse struct {
 	UserID string `json:"user_id"`
-	Name   string `json:"name"`
+	// Name is decoded loosely so a malformed name (a number, an object) can never stop the user
+	// ID from resolving; displayName keeps it only when it is a string.
+	Name json.RawMessage `json:"name"`
+}
+
+// displayName returns the profile's name when it is a JSON string, else "".
+func (p profileResponse) displayName() string {
+	var name string
+	if err := json.Unmarshal(p.Name, &name); err != nil {
+		return ""
+	}
+	return name
 }
 
 // ResolveUserID exchanges a verified bearer token for the caller's canonical users._id user ID
@@ -124,7 +135,9 @@ func (c *Client) ResolveUserID(ctx context.Context, token string) string {
 
 // ResolveProfile is ResolveUserID that also returns the display name from the same /profile
 // response, so reading the name costs no extra request. The name is "" when the profile has
-// none; both are "" in every case ResolveUserID returns "".
+// none or it isn't a string. It is untrusted profile text and is returned as stored, with no
+// escaping, trimming or length limit: callers must escape or truncate it for HTML, logs and
+// headers. Both values are "" in every case ResolveUserID returns "".
 func (c *Client) ResolveProfile(ctx context.Context, token string) (userID, name string) {
 	if c.usersBaseURL == "" || token == "" {
 		return "", ""
@@ -157,5 +170,5 @@ func (c *Client) ResolveProfile(ctx context.Context, token string) (userID, name
 		logging.Logger.Debug("users-api resolve: decode response", "error", err.Error())
 		return "", ""
 	}
-	return out.UserID, out.Name
+	return out.UserID, out.displayName()
 }

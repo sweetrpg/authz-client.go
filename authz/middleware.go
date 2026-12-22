@@ -124,7 +124,8 @@ func Viewer(c *gin.Context) string {
 }
 
 // ViewerName returns the caller's display name from the same /profile response as Viewer, or ""
-// for an anonymous viewer or a profile without a name.
+// for an anonymous viewer or a profile without a name. The name is untrusted profile text,
+// unsanitized: escape or truncate it before putting it in HTML, logs or headers.
 func ViewerName(c *gin.Context) string {
 	if v, ok := c.Get(viewerNameContextKey); ok {
 		if name, ok := v.(string); ok {

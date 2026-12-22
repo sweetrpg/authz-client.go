@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -87,5 +88,47 @@ func TestViewerName_absent(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	if got := ViewerName(c); got != "" {
 		t.Errorf("ViewerName() = %q, want empty", got)
+	}
+}
+
+func TestResolveProfile_edgePaths(t *testing.T) {
+	long := strings.Repeat("n", 100000)
+	tests := []struct {
+		name     string
+		status   int
+		body     string
+		wantID   string
+		wantName string
+	}{
+		{"unauthorized", http.StatusUnauthorized, `{"user_id":"u-1","name":"Ada"}`, "", ""},
+		{"no profile", http.StatusNotFound, `{"user_id":"u-1","name":"Ada"}`, "", ""},
+		{"server error", http.StatusInternalServerError, `{"user_id":"u-1","name":"Ada"}`, "", ""},
+		{"invalid json", http.StatusOK, `{"user_id":`, "", ""},
+		{"null name", http.StatusOK, `{"user_id":"u-1","name":null}`, "u-1", ""},
+		{"number name", http.StatusOK, `{"user_id":"u-1","name":42}`, "u-1", ""},
+		{"object name", http.StatusOK, `{"user_id":"u-1","name":{"first":"Ada"}}`, "u-1", ""},
+		{"array name", http.StatusOK, `{"user_id":"u-1","name":["Ada"]}`, "u-1", ""},
+		{"control characters kept as stored", http.StatusOK, `{"user_id":"u-1","name":"A\u0000d\na\t<b>"}`, "u-1", "A\x00d\na\t<b>"},
+		{"very long name kept as stored", http.StatusOK, `{"user_id":"u-1","name":"` + long + `"}`, "u-1", long},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			client := NewClient("", server.URL)
+
+			id, name := client.ResolveProfile(context.Background(), "good-token")
+
+			if id != tc.wantID || name != tc.wantName {
+				t.Errorf("ResolveProfile() = %q, %d-char name; want %q, %d-char name", id, len(name), tc.wantID, len(tc.wantName))
+			}
+			if got := client.ResolveUserID(context.Background(), "good-token"); got != tc.wantID {
+				t.Errorf("ResolveUserID() = %q, want %q (a bad name must never change the user id)", got, tc.wantID)
+			}
+		})
 	}
 }
